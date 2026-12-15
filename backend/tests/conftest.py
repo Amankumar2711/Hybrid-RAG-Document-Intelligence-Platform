@@ -16,6 +16,7 @@ def test_settings(tmp_path: Path) -> Settings:
     return Settings(
         app_env="test",
         debug=True,
+        auth_required=True,
         jwt_secret_key="test-secret-key-at-least-32-chars-long",
         database_url=f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
         storage_dir=tmp_path / "uploads",

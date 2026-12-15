@@ -13,6 +13,19 @@ from app.vectorstore.client import VectorStoreClient
 BM25_TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
+def _tokenize_bm25(text: str) -> List[str]:
+    """Lowercase alphanumeric tokenizer with simple plural normalization."""
+    tokens: List[str] = []
+    for tok in BM25_TOKEN_RE.findall(text.lower()):
+        if len(tok) > 4 and tok.endswith("ies"):
+            tokens.append(tok[:-3] + "y")
+        elif len(tok) > 4 and tok.endswith("s") and not tok.endswith("ss"):
+            tokens.append(tok[:-1])
+        else:
+            tokens.append(tok)
+    return tokens
+
+
 @dataclass
 class RetrievedChunk:
     """A candidate chunk returned by vector, lexical, or hybrid retrieval."""
@@ -102,11 +115,11 @@ class HybridRetriever:
         if not authorized_chunks:
             return []
 
-        query_tokens = BM25_TOKEN_RE.findall(query.lower())
+        query_tokens = _tokenize_bm25(query)
         if not query_tokens:
             return []
 
-        tokenized_corpus = [BM25_TOKEN_RE.findall(c.content.lower()) for c in authorized_chunks]
+        tokenized_corpus = [_tokenize_bm25(c.content) for c in authorized_chunks]
         if not any(tokenized_corpus):
             return []
 

@@ -193,15 +193,17 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             "temperature": self.temperature,
             "max_tokens": self.max_tokens,
         }
+        if "gpt-oss" in self.model.lower() and "groq.com" in self.base_url.lower():
+            payload["reasoning_effort"] = "low"
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             resp = await client.post(f"{self.base_url}/chat/completions", headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
 
-        content = data["choices"][0]["message"]["content"]
+        content = (data["choices"][0]["message"].get("content") or "").strip()
         usage = data.get("usage") or {}
         return LLMResponse(
-            text=content.strip(),
+            text=content,
             model=self.model,
             provider="openai",
             prompt_tokens=int(usage.get("prompt_tokens", 0)),
@@ -225,6 +227,8 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             "max_tokens": self.max_tokens,
             "stream": True,
         }
+        if "gpt-oss" in self.model.lower() and "groq.com" in self.base_url.lower():
+            payload["reasoning_effort"] = "low"
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             async with client.stream(
                 "POST", f"{self.base_url}/chat/completions", headers=headers, json=payload

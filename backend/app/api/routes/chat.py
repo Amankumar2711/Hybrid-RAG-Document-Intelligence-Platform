@@ -26,6 +26,7 @@ from app.dependencies import (
     get_rag_pipeline,
 )
 from app.rag.pipeline import RagPipeline, resolve_citations
+from app.rag.prompt_builder import build_grounded_prompt
 from app.rag.query_rewriter import rewrite_query
 
 router = APIRouter(prefix="/chat", tags=["chat"])
@@ -155,7 +156,7 @@ async def chat(
         llm=pipeline.llm,
         enabled=pipeline.settings.query_rewrite_enabled,
     )
-    selected, prompt_pkg = pipeline.prepare_context(
+    selected, _ = pipeline.prepare_context(
         search_query=search_query,
         owner_id=current_user.user_id,
         tenant_id=current_user.tenant_id,
@@ -164,6 +165,11 @@ async def chat(
         doc_name_map=doc_name_map,
         use_hybrid=payload.use_hybrid,
         use_reranker=payload.use_reranker,
+    )
+    prompt_pkg = build_grounded_prompt(
+        question=payload.question,
+        chunks=selected,
+        max_context_tokens=pipeline.settings.max_context_tokens,
     )
 
     async def event_stream() -> AsyncIterator[str]:

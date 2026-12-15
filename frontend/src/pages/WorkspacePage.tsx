@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { LogOut, Sparkles, Zap } from "lucide-react";
 import { ChatWindow } from "../components/ChatWindow";
-import { DocumentSidebar } from "../components/DocumentSidebar";
+import { DocumentTable } from "../components/DocumentTable";
 import { SourceDrawer } from "../components/SourceDrawer";
 import { api, ApiError } from "../services/api";
 import {
@@ -13,19 +14,26 @@ import {
 } from "../types/api";
 
 interface Props {
-  token: string;
+  token: string | null;
   user: UserProfile;
+  authRequired: boolean;
+  initialHealth: HealthInfo | null;
   onLogout: () => void;
 }
 
-export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
+export const WorkspacePage: React.FC<Props> = ({
+  token,
+  authRequired,
+  initialHealth,
+  onLogout,
+}) => {
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
   const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [activeSource, setActiveSource] = useState<SourceReference | null>(null);
-  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [health, setHealth] = useState<HealthInfo | null>(initialHealth);
 
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -33,6 +41,9 @@ export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
   const [useHybrid, setUseHybrid] = useState(true);
   const [useReranker, setUseReranker] = useState(false);
   const [useStream, setUseStream] = useState(true);
+
+  const chatSectionRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshData = useCallback(async () => {
     try {
@@ -45,15 +56,16 @@ export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
       setConversations(convRes);
       setHealth(healthRes);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) onLogout();
+      if (err instanceof ApiError && err.status === 401 && authRequired) {
+        onLogout();
+      }
     }
-  }, [token, onLogout]);
+  }, [token, authRequired, onLogout]);
 
   useEffect(() => {
     void refreshData();
   }, [refreshData]);
 
-  // Poll document status while any document is queued or processing
   useEffect(() => {
     const hasPending = documents.some(
       (d) => d.status === "queued" || d.status === "processing"
@@ -99,6 +111,12 @@ export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to re-index document");
     }
+  };
+
+  const handleAskAboutDoc = (docId: string) => {
+    setSelectedDocIds([docId]);
+    chatSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => chatInputRef.current?.focus(), 350);
   };
 
   const handleSelectConversation = async (conversationId: string) => {
@@ -159,7 +177,12 @@ export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
           (delta) => {
             setMessages((prev) =>
               prev.map((m) =>
-                m.message_id === assistantMsgId ? { ...m, content: m.content + delta } : m
+                m.message_id === assistantMsgId
+                  ? {
+                      ...m,
+                      content: (m.content + delta).replace(/^INSUFFICIENT_EVIDENCE:\s*/i, ""),
+                    }
+                  : m
               )
             );
           },
@@ -173,6 +196,8 @@ export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
                       content: finalRes.answer,
                       status: finalRes.status,
                       sources: finalRes.sources,
+                      retrieval_count: finalRes.retrieval_count,
+                      latency_ms: finalRes.latency_ms,
                     }
                   : m
               )
@@ -196,6 +221,8 @@ export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
             content: res.answer,
             status: res.status,
             sources: res.sources,
+            retrieval_count: res.retrieval_count,
+            latency_ms: res.latency_ms,
             created_at: new Date().toISOString(),
           },
         ]);
@@ -212,45 +239,92 @@ export const WorkspacePage: React.FC<Props> = ({ token, user, onLogout }) => {
   const hasIndexedDocs = documents.some((d) => d.status === "completed");
 
   return (
-    <div className={`app-shell ${activeSource ? "with-drawer" : ""}`}>
-      <DocumentSidebar
-        documents={documents}
-        selectedDocIds={selectedDocIds}
-        onToggleDoc={(id) =>
-          setSelectedDocIds((prev) =>
-            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-          )
-        }
-        onUploadFiles={handleUploadFiles}
-        onDeleteDoc={handleDeleteDoc}
-        onReindexDoc={handleReindexDoc}
-        conversations={conversations}
-        activeConversationId={activeConversationId}
-        onSelectConversation={handleSelectConversation}
-        onNewConversation={handleNewConversation}
-        uploading={uploading}
-      />
+    <div className={`dashboard-shell ${activeSource ? "with-drawer" : ""}`}>
+      <div className="dashboard-main">
+        {/* Main Hero Header */}
+        <header className="hero-banner">
+          <div className="hero-text">
+            <div className="hero-eyebrow">
+              <Sparkles size={14} />
+              <span>Intelligent Document Workspace</span>
+            </div>
+            <h1 className="hero-title">Document se Vartalaap</h1>
+            <p className="hero-subtitle">
+              Upload, inspect, filter, and converse with your documents using Hybrid RAG &amp; Groq AI with verified citations.
+            </p>
+          </div>
 
-      <ChatWindow
-        user={user}
-        health={health}
-        messages={messages}
-        sending={sending}
-        hasIndexedDocs={hasIndexedDocs}
-        selectedCount={selectedDocIds.length}
-        useHybrid={useHybrid}
-        setUseHybrid={setUseHybrid}
-        useReranker={useReranker}
-        setUseReranker={setUseReranker}
-        useStream={useStream}
-        setUseStream={setUseStream}
-        error={error}
-        onSend={handleSend}
-        onSelectSource={setActiveSource}
-        onLogout={onLogout}
-      />
+          <div className="hero-right">
+            <div className="engine-pill">
+              <Zap size={14} />
+              <span>
+                {health?.llm_model
+                  ? `Groq · ${health.llm_model}`
+                  : health?.llm_provider || "Connecting..."}
+              </span>
+            </div>
+            {authRequired && (
+              <button type="button" className="ghost-btn" onClick={onLogout}>
+                <LogOut size={14} /> Sign Out
+              </button>
+            )}
+          </div>
+        </header>
 
-      <SourceDrawer source={activeSource} onClose={() => setActiveSource(null)} />
+        {error && <div className="error-banner">{error}</div>}
+
+        {/* Colorful Interactive KPI Cards + Document Table */}
+        <DocumentTable
+          documents={documents}
+          selectedDocIds={selectedDocIds}
+          health={health}
+          uploading={uploading}
+          onToggleDoc={(id) =>
+            setSelectedDocIds((prev) =>
+              prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+            )
+          }
+          onSelectAllReady={() =>
+            setSelectedDocIds(
+              documents.filter((d) => d.status === "completed").map((d) => d.document_id)
+            )
+          }
+          onClearSelection={() => setSelectedDocIds([])}
+          onUploadFiles={handleUploadFiles}
+          onDeleteDoc={handleDeleteDoc}
+          onReindexDoc={handleReindexDoc}
+          onAskAboutDoc={handleAskAboutDoc}
+        />
+
+        {/* Interactive Vartalaap Chat Panel */}
+        <div ref={chatSectionRef}>
+          <ChatWindow
+            health={health}
+            messages={messages}
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            sending={sending}
+            hasIndexedDocs={hasIndexedDocs}
+            selectedCount={selectedDocIds.length}
+            useHybrid={useHybrid}
+            setUseHybrid={setUseHybrid}
+            useReranker={useReranker}
+            setUseReranker={setUseReranker}
+            useStream={useStream}
+            setUseStream={setUseStream}
+            error={null}
+            inputRef={chatInputRef}
+            onSend={handleSend}
+            onSelectSource={setActiveSource}
+            onSelectConversation={handleSelectConversation}
+            onNewConversation={handleNewConversation}
+          />
+        </div>
+      </div>
+
+      {activeSource && (
+        <SourceDrawer source={activeSource} onClose={() => setActiveSource(null)} />
+      )}
     </div>
   );
 };

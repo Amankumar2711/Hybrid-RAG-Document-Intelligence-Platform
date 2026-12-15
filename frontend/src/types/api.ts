@@ -60,6 +60,8 @@ export interface MessageItem {
   content: string;
   status?: "answered" | "insufficient_evidence" | null;
   sources: SourceReference[];
+  retrieval_count?: number;
+  latency_ms?: number | null;
   created_at: string;
 }
 
@@ -80,7 +82,9 @@ export interface HealthInfo {
   status: string;
   app: string;
   environment: string;
+  auth_required: boolean;
   llm_provider: string;
+  llm_model?: string;
   embedding_model: string;
   indexed_vectors: number;
 }

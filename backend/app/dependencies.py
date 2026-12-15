@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.core.exceptions import UnauthorizedError
 from app.core.rate_limit import SlidingWindowRateLimiter
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, hash_password
 from app.database.models import User
 from app.database.repositories import UserRepository
 from app.database.session import DatabaseManager
@@ -47,6 +47,15 @@ def get_current_user(
     settings: Settings = Depends(get_settings_dep),
 ) -> User:
     if not credentials or not credentials.credentials:
+        if not settings.auth_required:
+            repo = UserRepository(db)
+            guest = repo.get_by_username(settings.default_guest_username)
+            if not guest:
+                guest = repo.create(
+                    username=settings.default_guest_username,
+                    hashed_password=hash_password("local-workspace-session"),
+                )
+            return guest
         raise UnauthorizedError("Missing bearer token")
     payload = decode_access_token(credentials.credentials, settings)
     user_id = str(payload["sub"])

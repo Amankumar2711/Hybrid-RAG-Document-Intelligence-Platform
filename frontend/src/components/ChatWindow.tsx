@@ -1,11 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, LogOut, Send, Sparkles } from "lucide-react";
-import { HealthInfo, MessageItem, SourceReference, UserProfile } from "../types/api";
+import { AlertTriangle, MessageSquarePlus, Send, Sparkles } from "lucide-react";
+import {
+  ConversationSummary,
+  HealthInfo,
+  MessageItem,
+  SourceReference,
+} from "../types/api";
 
 interface Props {
-  user: UserProfile;
   health: HealthInfo | null;
   messages: MessageItem[];
+  conversations: ConversationSummary[];
+  activeConversationId: string | null;
   sending: boolean;
   hasIndexedDocs: boolean;
   selectedCount: number;
@@ -16,17 +22,20 @@ interface Props {
   useStream: boolean;
   setUseStream: (val: boolean) => void;
   error: string | null;
+  inputRef?: React.RefObject<HTMLTextAreaElement>;
   onSend: (question: string) => Promise<void>;
   onSelectSource: (source: SourceReference) => void;
-  onLogout: () => void;
+  onSelectConversation: (conversationId: string) => Promise<void>;
+  onNewConversation: () => void;
 }
 
-const CITE_TOKEN_RE = /(\[S\d+\])/g;
+const INLINE_TOKEN_RE = /(\[S\d+\]|\*\*[^*]+\*\*|`[^`]+`)/g;
 
 export const ChatWindow: React.FC<Props> = ({
-  user,
   health,
   messages,
+  conversations,
+  activeConversationId,
   sending,
   hasIndexedDocs,
   selectedCount,
@@ -37,15 +46,19 @@ export const ChatWindow: React.FC<Props> = ({
   useStream,
   setUseStream,
   error,
+  inputRef,
   onSend,
   onSelectSource,
-  onLogout,
+  onSelectConversation,
+  onNewConversation,
 }) => {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (messages.length > 0) {
+      endRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [messages, sending]);
 
   const submit = async () => {
@@ -55,16 +68,16 @@ export const ChatWindow: React.FC<Props> = ({
     await onSend(trimmed);
   };
 
-  const renderContentWithCitations = (text: string, sources: SourceReference[]) => {
+  const renderInlineTokens = (line: string, sources: SourceReference[], keyPrefix: string) => {
     const byId = new Map(sources.map((s) => [s.source_id, s]));
-    const parts = text.split(CITE_TOKEN_RE);
+    const parts = line.split(INLINE_TOKEN_RE);
     return parts.map((part, idx) => {
-      const m = part.match(/^\[(S\d+)\]$/);
-      if (m && byId.has(m[1])) {
-        const src = byId.get(m[1])!;
+      const citeMatch = part.match(/^\[(S\d+)\]$/);
+      if (citeMatch && byId.has(citeMatch[1])) {
+        const src = byId.get(citeMatch[1])!;
         return (
           <button
-            key={idx}
+            key={`${keyPrefix}_${idx}`}
             type="button"
             className="cite-pill"
             onClick={() => onSelectSource(src)}
@@ -74,35 +87,116 @@ export const ChatWindow: React.FC<Props> = ({
           </button>
         );
       }
-      return <span key={idx}>{part}</span>;
+      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+        return <strong key={`${keyPrefix}_${idx}`}>{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+        return (
+          <code key={`${keyPrefix}_${idx}`} className="inline-code">
+            {part.slice(1, -1)}
+          </code>
+        );
+      }
+      return <span key={`${keyPrefix}_${idx}`}>{part}</span>;
     });
   };
 
+  const renderFormattedAnswer = (text: string, sources: SourceReference[]) => {
+    const lines = text.split("\n");
+    const blocks: React.ReactNode[] = [];
+    let listItems: string[] = [];
+
+    const flushList = (keyBase: number) => {
+      if (!listItems.length) return;
+      blocks.push(
+        <ul key={`ul_${keyBase}`} className="answer-list">
+          {listItems.map((item, idx) => (
+            <li key={`li_${keyBase}_${idx}`}>
+              {renderInlineTokens(item, sources, `li_${keyBase}_${idx}`)}
+            </li>
+          ))}
+        </ul>
+      );
+      listItems = [];
+    };
+
+    lines.forEach((rawLine, idx) => {
+      const trimmed = rawLine.trim();
+      const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+      const numMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (bulletMatch || numMatch) {
+        listItems.push((bulletMatch || numMatch)![1]);
+        return;
+      }
+      flushList(idx);
+      if (!trimmed) return;
+      if (trimmed.startsWith("### ") || trimmed.startsWith("## ")) {
+        const headingText = trimmed.replace(/^#{2,3}\s+/, "");
+        blocks.push(
+          <h4 key={`h_${idx}`} className="answer-heading">
+            {renderInlineTokens(headingText, sources, `h_${idx}`)}
+          </h4>
+        );
+      } else {
+        blocks.push(
+          <p key={`p_${idx}`} className="answer-paragraph">
+            {renderInlineTokens(trimmed, sources, `p_${idx}`)}
+          </p>
+        );
+      }
+    });
+    flushList(lines.length);
+    return blocks;
+  };
+
   return (
-    <main className="main-area">
-      <header className="topbar">
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Sparkles size={16} color="#4f8cff" />
-          <strong style={{ fontSize: 14 }}>
-            {selectedCount > 0
-              ? `Scoped to ${selectedCount} selected document(s)`
-              : "Searching all completed documents"}
-          </strong>
-          {health && (
-            <span className="badge completed" title={`Embedding: ${health.embedding_model}`}>
-              {health.llm_provider} · {health.indexed_vectors} vectors
+    <section className="chat-panel">
+      <div className="chat-panel-header">
+        <div className="chat-title-group">
+          <div className="chat-badge-icon">
+            <Sparkles size={16} />
+          </div>
+          <div>
+            <h2>Vartalaap AI Studio</h2>
+            <span className="chat-subtitle">
+              {selectedCount > 0
+                ? `Scoped to ${selectedCount} selected document(s)`
+                : "Searching across all ready documents"}
+              {health?.llm_model ? ` · ${health.llm_model}` : ""}
             </span>
-          )}
+          </div>
         </div>
 
-        <div className="topbar-controls">
+        <div className="chat-controls">
+          {conversations.length > 0 && (
+            <select
+              className="conv-select"
+              value={activeConversationId || ""}
+              onChange={(e) => {
+                if (e.target.value) {
+                  void onSelectConversation(e.target.value);
+                } else {
+                  onNewConversation();
+                }
+              }}
+              aria-label="Conversation history"
+            >
+              <option value="">New Vartalaap</option>
+              {conversations.map((c) => (
+                <option key={c.conversation_id} value={c.conversation_id}>
+                  {c.title}
+                </option>
+              ))}
+            </select>
+          )}
+
           <label className="toggle-label">
             <input
               type="checkbox"
               checked={useHybrid}
               onChange={(e) => setUseHybrid(e.target.checked)}
             />
-            Hybrid (Vector+BM25)
+            Hybrid
           </label>
           <label className="toggle-label">
             <input
@@ -118,41 +212,53 @@ export const ChatWindow: React.FC<Props> = ({
               checked={useStream}
               onChange={(e) => setUseStream(e.target.checked)}
             />
-            Stream (SSE)
+            Stream
           </label>
-          <span>@{user.username}</span>
-          <button className="icon-btn" onClick={onLogout} title="Sign out">
-            <LogOut size={16} />
+
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={onNewConversation}
+            title="Start a new chat"
+          >
+            <MessageSquarePlus size={14} /> New Chat
           </button>
         </div>
-      </header>
+      </div>
 
-      <div className="messages-scroll">
+      <div className="chat-messages">
         {error && <div className="error-banner">{error}</div>}
 
         {messages.length === 0 ? (
-          <div className="empty-state">
-            <h2>Chat With Your Documents</h2>
+          <div className="chat-empty-state">
+            <Sparkles size={28} color="#a78bfa" />
+            <h3>Start your Document se Vartalaap</h3>
             <p>
               {hasIndexedDocs
-                ? "Ask any question about your uploaded files. Answers are strictly grounded in retrieved passages with clickable [S1] citations."
-                : "Upload a PDF, Word, Markdown, HTML, CSV, or Excel file on the left to get started."}
+                ? "Ask anything about your indexed documents below. Answers are grounded in retrieved chunks with clickable [S1] source citations."
+                : "Upload a document in the colorful table above to begin chatting."}
             </p>
           </div>
         ) : (
           messages.map((m) => (
             <div key={m.message_id} className={`msg ${m.role}`}>
               <div className="msg-header">
-                <span>{m.role === "user" ? user.username : "DocMind Assistant"}</span>
+                <span>
+                  {m.role === "user"
+                    ? "You"
+                    : `Vartalaap Assistant${
+                        m.retrieval_count ? ` · ${m.retrieval_count} chunks` : ""
+                      }${m.latency_ms ? ` · ${Math.round(m.latency_ms)} ms` : ""}`}
+                </span>
                 {m.status === "insufficient_evidence" && (
-                  <span className="badge insufficient_evidence">
+                  <span className="status-pill status-failed">
                     <AlertTriangle size={11} /> Insufficient Evidence
                   </span>
                 )}
               </div>
-              <div style={{ whiteSpace: "pre-wrap" }}>
+              <div>
                 {m.role === "assistant"
-                  ? renderContentWithCitations(m.content, m.sources)
+                  ? renderFormattedAnswer(m.content, m.sources)
                   : m.content}
               </div>
 
@@ -167,7 +273,11 @@ export const ChatWindow: React.FC<Props> = ({
                     >
                       <strong>[{src.source_id}]</strong>
                       <span>{src.file_name}</span>
-                      {src.page ? <span>p.{src.page}</span> : src.section ? <span>{src.section}</span> : null}
+                      {src.page ? (
+                        <span>p.{src.page}</span>
+                      ) : src.section ? (
+                        <span>{src.section}</span>
+                      ) : null}
                     </button>
                   ))}
                 </div>
@@ -180,6 +290,7 @@ export const ChatWindow: React.FC<Props> = ({
 
       <div className="composer">
         <textarea
+          ref={inputRef}
           rows={1}
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -192,19 +303,20 @@ export const ChatWindow: React.FC<Props> = ({
           placeholder={
             hasIndexedDocs
               ? "Ask a question about your documents... (Enter to send)"
-              : "Upload and wait for a document to finish indexing..."
+              : "Upload a document above and wait for Ready status..."
           }
           disabled={!hasIndexedDocs || sending}
         />
         <button
-          className="primary-btn"
+          type="button"
+          className="gradient-send-btn"
           onClick={() => void submit()}
           disabled={!hasIndexedDocs || sending || !input.trim()}
         >
           <Send size={15} />
-          {sending ? "Thinking..." : "Ask"}
+          {sending ? "Thinking..." : "Ask AI"}
         </button>
       </div>
-    </main>
+    </section>
   );
 };

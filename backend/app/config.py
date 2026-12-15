@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     )
 
     # Security & Auth
+    auth_required: bool = True
+    default_guest_username: str = "workspace_user"
     jwt_secret_key: str = "dev-secret-change-in-production-32chars"
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 1440
@@ -69,7 +71,7 @@ class Settings(BaseSettings):
     chunk_overlap: int = 150
 
     # Retrieval & Reranking
-    retrieval_top_k: int = 5
+    retrieval_top_k: int = 8
     hybrid_search_enabled: bool = True
     hybrid_candidates: int = 20
     reranker_enabled: bool = False

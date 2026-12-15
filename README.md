@@ -1,6 +1,6 @@
-# DocMind RAG — Chat With Your Documents
+# Document se Vartalaap — RAG Document Intelligence Platform
 
-An end-to-end **Retrieval-Augmented Generation (RAG)** document intelligence platform that enables users to upload private documents, index them asynchronously with page and section metadata, ask natural-language questions, and receive **grounded answers with verified source citations** and **Server-Sent Events (SSE)** streaming.
+An end-to-end **Retrieval-Augmented Generation (RAG)** document intelligence application featuring the interactive **Document se Vartalaap** dashboard. Upload private documents, track asynchronous indexing in a colorful interactive table, ask natural-language questions, and receive **formatted, grounded answers with verified `[S#]` citations** and **Server-Sent Events (SSE)** streaming.
 
 ---
 
@@ -32,11 +32,12 @@ Locating accurate answers across large collections of PDFs, Word documents, HTML
 - **Online / Query Pipeline**: Authenticates every request, enforces per-user/per-tenant document access control before retrieval, performs dense vector search or **Hybrid Search (Dense Vector + BM25 with Reciprocal Rank Fusion)**, optionally reranks candidates with a cross-encoder, constructs a prompt-injection-hardened context window, streams or returns grounded answers, and validates every `[S#]` citation against backend-supplied chunks.
 
 ### Core Capabilities
-- **Multi-Format Document Ingestion**: Supports `.pdf`, `.docx`, `.txt`, `.md`, `.html`, `.htm`, `.csv`, and `.xlsx`, with optional Tesseract OCR fallback for image-only/scanned PDFs.
-- **Per-User & Per-Tenant Isolation**: JWT authentication (`PyJWT` + `bcrypt`), server-side ACL filtering in ChromaDB and SQL, and `404` masking for unauthorized or missing resource IDs.
-- **Hybrid Retrieval + Optional Reranking**: Combines `BAAI/bge-small-en-v1.5` cosine similarity with `BM25Okapi` lexical scoring via Reciprocal Rank Fusion (RRF), plus optional `BAAI/bge-reranker-base` cross-encoder reranking.
-- **Citation Verification & Abstention**: Strips hallucinated `[S#]` references, resolves verified citations to exact `document_id`, `file_name`, `page`, `section`, and `chunk_id`, and returns `status: "insufficient_evidence"` when context does not support an answer.
-- **Pluggable LLM Layer**: Supports **OpenAI-compatible APIs**, **Google Gemini**, **local Ollama**, and a deterministic **offline Mock** mode for zero-cost local development and CI.
+- **Interactive "Document se Vartalaap" Dashboard**: Colorful KPI metric cards, searchable/filterable document table with file-type and status badges, drag-and-drop uploads, one-click document scoping, and formatted Markdown + inline `[S#]` citation pills.
+- **Multi-Format Document Ingestion**: Supports `.pdf`, `.docx`, `.txt`, `.md`, `.html`, `.htm`, `.csv`, and `.xlsx`, with duplicate-table suppression and optional Tesseract OCR fallback for image-only/scanned PDFs.
+- **Flexible Auth Mode**: Supports both **passwordless local dashboard mode** (`AUTH_REQUIRED=false`) and **strict JWT multi-user/tenant isolation** (`AUTH_REQUIRED=true` with `PyJWT` + `bcrypt`, server-side ACL filtering, and `404` resource masking).
+- **Hybrid Retrieval + Optional Reranking**: Combines `BAAI/bge-small-en-v1.5` cosine similarity with plural-normalized `BM25Okapi` lexical scoring via Reciprocal Rank Fusion (RRF, `RETRIEVAL_TOP_K=8`), plus optional `BAAI/bge-reranker-base` cross-encoder reranking.
+- **Partial-Evidence Citation Preservation & Abstention**: Strips hallucinated `[S#]` references while preserving valid citations on partially answerable multi-part questions, and returns `status: "insufficient_evidence"` only when no supplied evidence supports the query.
+- **Pluggable LLM Layer**: Supports **Groq / OpenAI-compatible APIs**, **Google Gemini**, **local Ollama**, and a deterministic **offline Mock** mode for zero-cost local development and CI.
 
 ### Scope & Initial Non-Goals
 - Does **not** train foundation models from scratch or fine-tune LLM weights on uploaded files.
@@ -249,6 +250,7 @@ rag-chat-with-documents/
 │   │   │   ├── AuthPanel.tsx
 │   │   │   ├── ChatWindow.tsx
 │   │   │   ├── DocumentSidebar.tsx
+│   │   │   ├── DocumentTable.tsx
 │   │   │   └── SourceDrawer.tsx
 │   │   ├── hooks/
 │   │   │   └── useAuth.ts
@@ -305,7 +307,7 @@ rag-chat-with-documents/
 | `backend/app/main.py` | `create_app()` FastAPI factory, lifespan storage setup, CORS middleware, and router registration |
 | `backend/app/config.py` | Typed `pydantic-settings` `Settings` class resolving defaults and `.env` overrides |
 | `backend/app/dependencies.py` | FastAPI dependency injectors for DB sessions, JWT `get_current_user`, rate limiting, embeddings, and `RagPipeline` |
-| `backend/app/api/routes/health.py` | `GET /health` checking database connectivity, active LLM/embedding config, and indexed vector count |
+| `backend/app/api/routes/health.py` | `GET /` root status endpoint and `GET /health` checking DB, auth mode, LLM config, and vector count |
 | `backend/app/api/routes/auth.py` | `POST /auth/register`, `POST /auth/login`, and `GET /auth/me` endpoints with audit logging |
 | `backend/app/api/routes/documents.py` | `POST /documents`, `GET /documents`, `GET /documents/{id}`, `DELETE /documents/{id}`, `POST /documents/{id}/reindex` |
 | `backend/app/api/routes/chat.py` | `POST /chat` (standard JSON and SSE streaming), `GET /chat/conversations`, `GET /chat/history/{conversation_id}` |
@@ -364,15 +366,16 @@ rag-chat-with-documents/
 | `frontend/index.html` | HTML root shell loading `src/main.tsx` |
 | `frontend/src/vite-env.d.ts` | Vite client type declarations (`import.meta.env`) |
 | `frontend/src/main.tsx` | React application mount entrypoint |
-| `frontend/src/index.css` | Dark-theme responsive layout styles for sidebar, chat stream, citation pills, and drawer |
-| `frontend/src/App.tsx` | Root router switching between `AuthPanel` and authenticated `WorkspacePage` |
+| `frontend/src/index.css` | Colorful dark-theme responsive styles for hero banner, KPI cards, interactive table, formatted answers, and drawer |
+| `frontend/src/App.tsx` | Root entry routing directly to `WorkspacePage` when `auth_required=false` or `AuthPanel` when `auth_required=true` |
 | `frontend/src/types/api.ts` | TypeScript interfaces mirroring backend Pydantic schemas |
 | `frontend/src/services/api.ts` | Typed REST client + `ReadableStream` SSE parser for streaming `/chat` responses |
-| `frontend/src/hooks/useAuth.ts` | Persistent JWT session hook (`localStorage` + `/auth/me` verification) |
-| `frontend/src/pages/WorkspacePage.tsx` | Main workspace state container coordinating documents, polling, conversations, streaming chat, and drawer |
-| `frontend/src/components/AuthPanel.tsx` | Sign In / Register form with validation and error feedback |
-| `frontend/src/components/DocumentSidebar.tsx` | Drag-and-drop uploader, document list with status badges, document scope checkboxes, reindex/delete, and chat history tabs |
-| `frontend/src/components/ChatWindow.tsx` | Chat thread with Hybrid/Reranker/SSE toggles, clickable inline `[S#]` citation pills, and abstention badges |
+| `frontend/src/hooks/useAuth.ts` | Checks `/health` (`auth_required`) and manages guest workspace mode or JWT persistence |
+| `frontend/src/pages/WorkspacePage.tsx` | Main "Document se Vartalaap" container coordinating KPIs, table, polling, streaming chat, and citation drawer |
+| `frontend/src/components/AuthPanel.tsx` | Sign In / Register form (used when `AUTH_REQUIRED=true`) |
+| `frontend/src/components/DocumentTable.tsx` | Colorful KPI stat cards + interactive searchable/filterable document table with drag-and-drop upload and row actions |
+| `frontend/src/components/DocumentSidebar.tsx` | Compact sidebar document/chat list component |
+| `frontend/src/components/ChatWindow.tsx` | Vartalaap AI Studio with Markdown + `[S#]` citation pill rendering, Hybrid/Reranker/SSE toggles, and history selector |
 | `frontend/src/components/SourceDrawer.tsx` | Right-hand citation inspector displaying `file_name`, `page`, `section`, `chunk_id`, and evidence excerpt |
 
 ---
@@ -381,7 +384,8 @@ rag-chat-with-documents/
 
 | Method | Endpoint | Auth | Purpose & Key Status Codes |
 |---|---|---|---|
-| `GET` | `/health` | No | Service, DB, model config, and vector store readiness (`200`) |
+| `GET` | `/` | No | Friendly service status and links to `/docs`, `/health`, and dashboard (`200`) |
+| `GET` | `/health` | No | Service, DB, auth mode, model config, and vector store readiness (`200`) |
 | `POST` | `/auth/register` | No | Create account and issue JWT (`201`, `409` duplicate username) |
 | `POST` | `/auth/login` | No | Authenticate credentials and issue JWT (`200`, `401` invalid) |
 | `GET` | `/auth/me` | Bearer | Retrieve current user profile (`200`, `401`) |
@@ -443,7 +447,8 @@ copy .env.example .env
 
 Interactive Swagger API documentation is available at `http://localhost:8000/docs`.
 
-To switch from the default `mock` LLM to a live provider, edit `backend/.env`:
+To switch from the default `mock` LLM to a live provider (or disable login locally with `AUTH_REQUIRED=false`), edit `backend/.env`:
+- **Groq (OpenAI-compatible)**: `LLM_PROVIDER=openai`, `OPENAI_BASE_URL=https://api.groq.com/openai/v1`, `OPENAI_API_KEY=gsk_...`, `LLM_MODEL=openai/gpt-oss-20b`
 - **OpenAI / OpenAI-compatible**: `LLM_PROVIDER=openai`, `OPENAI_API_KEY=sk-...`, `LLM_MODEL=gpt-4o-mini`
 - **Google Gemini**: `LLM_PROVIDER=gemini`, `GEMINI_API_KEY=...`, `LLM_MODEL=gemini-2.0-flash`
 - **Local Ollama**: `LLM_PROVIDER=ollama`, `LLM_MODEL=llama3.2`
@@ -456,7 +461,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`, register an account, upload one or more supported files, wait for status `completed`, and ask questions with clickable `[S#]` citations.
+Open `http://localhost:5173` to access the **Document se Vartalaap** dashboard, upload supported files, wait for status `completed`, and ask questions with clickable `[S#]` citations.
 
 ---
 

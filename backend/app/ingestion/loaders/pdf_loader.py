@@ -46,8 +46,14 @@ def load_pdf(file_path: Path) -> Tuple[List[ExtractedSegment], int]:
 
                 combined = page_text
                 if tables_text_parts:
-                    table_block = "\n\n[Table]\n" + "\n\n".join(tables_text_parts)
-                    if table_block.strip() not in combined:
+                    normalized_page = " ".join(page_text.split()).lower()
+                    novel_tables = [
+                        tbl
+                        for tbl in tables_text_parts
+                        if " ".join(tbl.replace("|", " ").split()).lower()[:80] not in normalized_page
+                    ]
+                    if novel_tables:
+                        table_block = "\n\n[Table]\n" + "\n\n".join(novel_tables)
                         combined = f"{combined}{table_block}".strip()
 
                 if len(combined) >= MIN_PAGE_TEXT_CHARS:

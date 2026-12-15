@@ -1,39 +1,65 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../services/api";
-import { UserProfile } from "../types/api";
+import { HealthInfo, UserProfile } from "../types/api";
 
 const TOKEN_STORAGE_KEY = "rag_doc_assistant_token";
+
+const GUEST_PROFILE: UserProfile = {
+  user_id: "workspace_user",
+  username: "Workspace",
+  tenant_id: "default",
+};
 
 export function useAuth() {
   const [token, setToken] = useState<string | null>(() =>
     localStorage.getItem(TOKEN_STORAGE_KEY)
   );
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState<boolean>(Boolean(token));
+  const [authRequired, setAuthRequired] = useState<boolean>(false);
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
-    if (!token) {
-      setUser(null);
-      setLoading(false);
-      return;
-    }
     let cancelled = false;
     setLoading(true);
+
     api
-      .me(token)
-      .then((profile) => {
-        if (!cancelled) setUser(profile);
+      .health()
+      .then(async (healthInfo) => {
+        if (cancelled) return;
+        setHealth(healthInfo);
+        setAuthRequired(healthInfo.auth_required);
+
+        if (!healthInfo.auth_required) {
+          setUser(GUEST_PROFILE);
+          return;
+        }
+
+        if (token) {
+          try {
+            const profile = await api.me(token);
+            if (!cancelled) setUser(profile);
+          } catch {
+            if (!cancelled) {
+              localStorage.removeItem(TOKEN_STORAGE_KEY);
+              setToken(null);
+              setUser(null);
+            }
+          }
+        } else {
+          setUser(null);
+        }
       })
       .catch(() => {
         if (!cancelled) {
-          localStorage.removeItem(TOKEN_STORAGE_KEY);
-          setToken(null);
-          setUser(null);
+          setAuthRequired(false);
+          setUser(GUEST_PROFILE);
         }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+
     return () => {
       cancelled = true;
     };
@@ -48,8 +74,8 @@ export function useAuth() {
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
-    setUser(null);
-  }, []);
+    setUser(authRequired ? null : GUEST_PROFILE);
+  }, [authRequired]);
 
-  return { token, user, loading, setSession, logout };
+  return { token, user, authRequired, health, loading, setSession, logout };
 }

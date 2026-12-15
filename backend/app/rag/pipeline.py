@@ -53,8 +53,8 @@ def resolve_citations(
 ) -> tuple[str, str, List[CitationSource]]:
     """Map short IDs [S1] to real sources, strip fabricated IDs, and detect abstention."""
     text = raw_answer.strip()
-    is_insufficient = text.upper().startswith(INSUFFICIENT_PREFIX) or not source_map
-    if text.upper().startswith(INSUFFICIENT_PREFIX):
+    starts_insufficient = text.upper().startswith(INSUFFICIENT_PREFIX)
+    if starts_insufficient:
         cleaned = text[len(INSUFFICIENT_PREFIX) :].strip()
         text = cleaned or "I do not have enough evidence in the selected documents to answer this question."
 
@@ -72,7 +72,8 @@ def resolve_citations(
         if sid in source_map and sid not in cited_ids:
             cited_ids.append(sid)
 
-    if is_insufficient:
+    # Only mark as insufficient_evidence when no evidence exists OR the model abstained with zero valid citations
+    if not source_map or (starts_insufficient and not cited_ids):
         return "insufficient_evidence", text, []
 
     # If the model answered without inline [S#] markers despite evidence, keep top used sources

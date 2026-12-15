@@ -55,6 +55,20 @@ def test_resolve_citations_handles_insufficient_evidence():
     assert sources == []
 
 
+def test_resolve_citations_preserves_sources_on_partial_answer():
+    source_map = {
+        "S1": _chunk("doc_1_chunk_0001", "Projects include AI Mock Interview using FastAPI and React.", page=1)
+    }
+    status, answer, sources = resolve_citations(
+        "INSUFFICIENT_EVIDENCE: Date of birth is missing. However, his project used FastAPI and React [S1].",
+        source_map,
+    )
+    assert status == "answered"
+    assert len(sources) == 1
+    assert sources[0].source_id == "S1"
+    assert "FastAPI" in answer
+
+
 def test_evaluation_metrics_calculations():
     retrieved = ["c3", "c1", "c4", "c2", "c5"]
     relevant = ["c1", "c2"]

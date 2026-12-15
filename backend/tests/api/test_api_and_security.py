@@ -117,3 +117,37 @@ def test_upload_deduplication_chat_sse_and_cross_user_isolation(client: TestClie
     delete_resp = client.delete(f"/documents/{doc_id}", headers=alice_headers)
     assert delete_resp.status_code == 200
     assert client.get(f"/documents/{doc_id}", headers=alice_headers).status_code == 404
+
+
+def test_passwordless_workspace_mode_allows_direct_access(tmp_path):
+    from app.config import Settings
+    from app.main import create_app
+
+    settings = Settings(
+        app_env="test",
+        auth_required=False,
+        database_url=f"sqlite:///{(tmp_path / 'guest.db').as_posix()}",
+        storage_dir=tmp_path / "uploads",
+        chroma_persist_dir=tmp_path / "chroma",
+        embedding_provider="hash",
+        embedding_dimensions=128,
+        llm_provider="mock",
+    )
+    app = create_app(settings)
+    with TestClient(app) as tc:
+        health = tc.get("/health")
+        assert health.status_code == 200
+        assert health.json()["auth_required"] is False
+
+        up = tc.post(
+            "/documents",
+            files={"file": ("hello.md", b"# Guide\nDocument se Vartalaap works without login.\n", "text/markdown")},
+        )
+        assert up.status_code == 202
+        docs = tc.get("/documents")
+        assert docs.status_code == 200
+        assert docs.json()["total"] == 1
+
+        chat = tc.post("/chat", json={"question": "How does Document se Vartalaap work?"})
+        assert chat.status_code == 200
+        assert chat.json()["status"] == "answered"

@@ -1,0 +1,44 @@
+{
+  "documents": [
+    {
+      "id": "doc_policy",
+      "file_name": "hr_policy.md",
+      "content": "# Leave Policy\nFull-time employees are entitled to 24 days of paid annual leave per calendar year. Unused leave up to 5 days may be carried over into Q1.\n\n# Remote Work Policy\nEmployees may work remotely up to 3 days per week with manager approval. Core collaboration hours are 10:00 AM to 3:00 PM."
+    },
+    {
+      "id": "doc_ml",
+      "file_name": "ml_notes.md",
+      "content": "# Gradient Descent\nGradient descent is a first-order iterative optimization algorithm used to minimize a differentiable loss function by updating parameters in the opposite direction of the gradient.\n\n# Retrieval Augmented Generation\nRAG combines dense or hybrid passage retrieval with a language model so answers are grounded in external document evidence with citations."
+    }
+  ],
+  "questions": [
+    {
+      "id": "q1",
+      "question": "What is the annual leave entitlement for full-time employees?",
+      "answerable": true,
+      "expected_doc_ids": ["doc_policy"],
+      "expected_keywords": ["24 days", "annual leave"]
+    },
+    {
+      "id": "q2",
+      "question": "How many days per week can employees work remotely?",
+      "answerable": true,
+      "expected_doc_ids": ["doc_policy"],
+      "expected_keywords": ["3 days", "remotely"]
+    },
+    {
+      "id": "q3",
+      "question": "How does gradient descent optimize a loss function?",
+      "answerable": true,
+      "expected_doc_ids": ["doc_ml"],
+      "expected_keywords": ["gradient descent", "minimize"]
+    },
+    {
+      "id": "q4",
+      "question": "What is the company dental insurance reimbursement limit?",
+      "answerable": false,
+      "expected_doc_ids": [],
+      "expected_keywords": []
+    }
+  ]
+}
